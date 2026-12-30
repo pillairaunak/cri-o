@@ -35,6 +35,9 @@ main() {
     if [[ ${RUN_CRITEST:-} == 1 ]]; then
         install_ginkgo
     fi
+    if [[ ${INSTALL_GVISOR:-} == 1 ]]; then
+        install_gvisor
+    fi
     install_cni_plugins
     install_files
 }
@@ -190,6 +193,38 @@ install_runc() {
     echo "${RUNC_CHECKSUMS[$GOARCH]}  /usr/sbin/runc" | sha256sum -c --strict -
     sudo chmod +x /usr/sbin/runc
     runc --version
+}
+
+install_gvisor() {
+    local gvisor_arch
+    if [[ $GOARCH == amd64 ]]; then
+        gvisor_arch=x86_64
+    elif [[ $GOARCH == arm64 ]]; then
+        gvisor_arch=aarch64
+    else
+        echo "ERROR: unsupported architecture for gVisor: $GOARCH" >&2
+        return 1
+    fi
+
+    local tarball
+    tarball=$(mktemp /tmp/gvisor.XXXXXX.tar.zstd)
+    curl_retry "https://storage.googleapis.com/gvisor/releases/release/${VERSIONS["gvisor"]}/${gvisor_arch}/gvisor.tar.zstd" \
+        -o "$tarball"
+    echo "${GVISOR_CHECKSUMS[$GOARCH]}  $tarball" | sha512sum -c --strict -
+    sudo tar --zstd -xf "$tarball" -C /usr/local/bin
+    sudo rm -f "$tarball"
+
+    sudo mkdir -p /etc/crio
+    cat <<'GVISOR_EOF' | sudo tee /etc/crio/runsc.toml >/dev/null
+grouping = true
+binary_name = "/usr/local/bin/runsc"
+
+[runsc_config]
+overlay2 = "root:memory"
+GVISOR_EOF
+
+    runsc --version
+    containerd-shim-runsc-v1 -v
 }
 
 # critest runs its tests in parallel via ginkgo, which gets built from the
