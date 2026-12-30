@@ -13,6 +13,7 @@ RUNTIME_PACKAGES=(
     libseccomp-dev
     libsystemd-dev
     socat
+    zstd
 )
 
 # Packages only needed to build and unit test CRI-O. The integration tests use

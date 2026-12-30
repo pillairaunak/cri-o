@@ -501,9 +501,10 @@ function cleanup_test() {
         cleanup_pods
         stop_crio
         if [ "$RUNTIME_TYPE" == "vm" ]; then
-            # cleanup left over kata processes
+            # cleanup left over vm shim processes
             # don't fail if there is none
             run killall containerd-shim-kata-v2
+            run pkill -9 -f '(^|/)[c]ontainerd-shim-runsc-v1([[:space:]]|$)'
         fi
         kill_leaked_processes
         cleanup_testdir

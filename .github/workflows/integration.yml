@@ -230,6 +230,83 @@ jobs:
           retention-days: 1
           overwrite: true
 
+  gvisor:
+    needs: [test-binaries, tools]
+    name: integration / gvisor / amd64
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GOCOVERDIR: ${{ github.workspace }}/build/coverage/bats
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-binaries-amd64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tools-amd64
+          path: build/tools
+      - name: Fix artifact permissions
+        run: |
+          chmod +x \
+            bin/crio \
+            bin/pinns \
+            test/checkcriu/checkcriu \
+            test/checkseccomp/checkseccomp \
+            test/copyimg/copyimg \
+            test/securityprofile/securityprofile \
+            test/updateunified/updateunified \
+            test/nri/nri.test
+      - run: scripts/github-actions-packages runtime
+      - run: scripts/github-actions-setup
+        env:
+          INSTALL_GVISOR: 1
+      - name: Run the gVisor smoke tests
+        # sudo-rs ignores -E, so pass the test environment explicitly.
+        run: |
+          mkdir -p "$GOCOVERDIR"
+          sudo env \
+            "PATH=$PATH" \
+            "CONMON_BINARY=$CONMON_BINARY" \
+            "GOCOVERDIR=$GOCOVERDIR" \
+            "JOBS=$JOBS" \
+            "CONTAINER_DEFAULT_RUNTIME=$CONTAINER_DEFAULT_RUNTIME" \
+            "RUNTIME_TYPE=$RUNTIME_TYPE" \
+            "RUNTIME_CONFIG_PATH=$RUNTIME_CONFIG_PATH" \
+            "TEST_REPORT_DIR=$TEST_REPORT_DIR" \
+            "TEST_RETRIES=$TEST_RETRIES" \
+            "BATS_TEST_TIMEOUT=$BATS_TEST_TIMEOUT" \
+            test/test_runner.sh gvisor.bats
+        # Below the job timeout, so that the results still get reported.
+        timeout-minutes: 12
+        env:
+          JOBS: 4
+          CONTAINER_DEFAULT_RUNTIME: containerd-shim-runsc-v1
+          RUNTIME_TYPE: vm
+          RUNTIME_CONFIG_PATH: /etc/crio/runsc.toml
+          TEST_REPORT_DIR: ${{ github.workspace }}/build/reports
+          TEST_RETRIES: 1
+          BATS_TEST_TIMEOUT: 300
+      - name: Summarize the test results
+        if: ${{ !cancelled() }}
+        run: |
+          sudo chown -R $(id -u):$(id -g) build
+          scripts/github-actions-test-summary build/reports >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: test-report-gvisor
+          path: build/reports
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
   # Upload the coverage of all integration jobs as a single upload with the
   # integration flag. Skipped if any job failed, Codecov then carries the
   # integration coverage of the parent commit forward.
